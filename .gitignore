@@ -1,0 +1,11 @@
+FRAG/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+indices/
+artifacts/
+data/processed/
+data/interim/
+api.log
+test_*.log
