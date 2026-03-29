@@ -1,0 +1,6 @@
+{
+    "retrieval": {
+        "algorithm": "bm25_plus",
+        "bm25_plus_delta": 1.0
+    }
+}

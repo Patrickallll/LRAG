@@ -32,6 +32,8 @@ class ProcessingConfig:
 @dataclass
 class RetrievalConfig:
     top_k_recall: int = 5
+    algorithm: str = "bm25"
+    bm25_plus_delta: float = 1.0
 
 
 @dataclass

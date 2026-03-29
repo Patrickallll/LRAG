@@ -4,14 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>LRAG | 法律合规智能助手</title>
-    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./styles.css?v=9">
     <!-- 引入 Lucide 图标 -->
     <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 <body>
     <div class="app-container">
         <!-- 侧边栏：历史记录 -->
-        <aside class="app-sidebar">
+        <aside class="app-sidebar" id="sidebar">
             <div class="sidebar-header">
                 <div class="logo">
                     <i data-lucide="shield-check" class="logo-icon"></i>
@@ -29,13 +29,13 @@
 
             <div class="sidebar-footer">
                 <div class="user-profile" id="open-login-btn">
-                    <div class="avatar">YS</div>
+                    <div class="avatar">访</div>
                     <div class="user-info">
                         <span class="username">未登录用户</span>
                         <span class="status">点击登录同步记录</span>
                     </div>
                 </div>
-                <button id="open-settings-btn" class="icon-btn">
+                <button id="open-settings-btn" class="icon-btn" title="设置">
                     <i data-lucide="settings"></i>
                 </button>
             </div>
@@ -60,13 +60,17 @@
 
             <!-- 聊天区 -->
             <section id="messages" class="chat-viewport">
-                <div class="welcome-card">
-                    <i data-lucide="bot" class="welcome-bot"></i>
+                <div class="welcome-card" id="welcome-card">
+                    <div class="welcome-bot-wrapper">
+                        <i data-lucide="bot" class="welcome-bot"></i>
+                        <div class="bot-glow"></div>
+                    </div>
                     <h1>你好，我是你的法律合规助手</h1>
                     <p>你可以上传法律文档，我会基于文档为你提供严谨的合规建议。</p>
                     <div class="suggested-queries">
-                        <button class="suggestion">供应商数据保留几年？</button>
-                        <button class="suggestion">如何签署合规协议？</button>
+                        <button class="suggestion">📄 供应商数据保留几年？</button>
+                        <button class="suggestion">✍️ 如何签署合规协议？</button>
+                        <button class="suggestion">🔍 检查这份合同风险</button>
                     </div>
                 </div>
             </section>
@@ -77,13 +81,20 @@
                     <div class="toolbar">
                         <label class="tool-btn" for="file-input" title="上传文档">
                             <i data-lucide="paperclip"></i>
-                            <input type="file" id="file-input" style="display: none;">
+                            <input type="file" id="file-input" accept=".pdf,.txt,.md" style="display: none;">
                         </label>
-                        <span id="upload-status" class="upload-hint">支持 PDF/TXT</span>
+                        <span id="upload-status" class="upload-hint">支持 PDF/TXT/MD</span>
+                        <div id="active-document" class="active-document hidden">
+                            <i data-lucide="file-text" size="14"></i>
+                            <span id="active-document-name"></span>
+                            <button id="clear-active-document" type="button" class="clear-doc-btn" title="清除当前文件">
+                                <i data-lucide="x" size="14"></i>
+                            </button>
+                        </div>
                     </div>
                     <form id="chat-form" class="composer">
                         <textarea id="question-input" placeholder="输入问题，Shift + Enter 换行..." rows="1"></textarea>
-                        <button id="send-btn" type="submit" class="send-btn">
+                        <button id="send-btn" type="submit" class="send-btn" title="发送">
                             <i data-lucide="send"></i>
                         </button>
                     </form>
@@ -92,7 +103,7 @@
         </main>
     </div>
 
-    <!-- 登录弹窗 (Mock) -->
+    <!-- 登录弹窗 -->
     <div id="login-modal" class="modal hidden">
         <div class="modal-content login-box">
             <button class="close-modal">&times;</button>
@@ -116,11 +127,11 @@
             <h3>系统设置</h3>
             <div class="settings-group">
                 <label>聊天接口</label>
-                <input id="api-endpoint-input" type="text" value="http://127.0.0.1:8000/api/chat">
+                <input id="api-endpoint-input" type="text" value="/api/chat">
             </div>
             <div class="settings-group">
                 <label>上传接口</label>
-                <input id="upload-endpoint-input" type="text" value="http://127.0.0.1:8000/api/upload">
+                <input id="upload-endpoint-input" type="text" value="/api/upload">
             </div>
             <button id="save-settings-btn" class="primary-btn">保存配置</button>
         </div>
@@ -131,7 +142,22 @@
         <div class="message-wrapper">
             <div class="message-avatar"></div>
             <div class="message-body">
+                <div class="message-head hidden">
+                    <div class="assistant-badge">
+                        <i data-lucide="sparkles" size="14"></i>
+                        <span class="assistant-title">法律助手</span>
+                    </div>
+                    <span class="assistant-note"></span>
+                </div>
                 <div class="message-content"></div>
+                <div class="message-actions hidden"></div>
+                <div class="followup-panel hidden">
+                    <div class="followup-title">
+                        <i data-lucide="sparkles" size="14"></i>
+                        <span>你还可以继续问我</span>
+                    </div>
+                    <div class="followup-list"></div>
+                </div>
                 <div class="citation-area hidden">
                     <div class="citation-header"><i data-lucide="library" size="14"></i> 参考来源</div>
                     <ul class="citation-list"></ul>
@@ -140,12 +166,21 @@
         </div>
     </template>
 
-    <script src="./app.js" type="module"></script>
+    <script src="./app.js?v=9" type="module"></script>
     <script>
         // 等待图标库加载
         window.addEventListener('load', () => {
             if (window.lucide) {
                 window.lucide.createIcons();
+            }
+        });
+
+        // 防止页面刷新时丢失未保存的内容
+        window.addEventListener('beforeunload', (e) => {
+            const input = document.querySelector('#question-input');
+            if (input && input.value.trim()) {
+                e.preventDefault();
+                e.returnValue = '';
             }
         });
     </script>
