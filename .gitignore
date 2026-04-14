@@ -9,3 +9,6 @@ data/processed/
 data/interim/
 api.log
 test_*.log
+.env
+.env.*
+!.env.example

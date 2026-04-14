@@ -1,6 +1,7 @@
+import os
 import httpx
-from openai import OpenAI
-from typing import Dict, List
+from anthropic import Anthropic
+from typing import Dict, List, Generator
 
 
 LEGAL_ASSISTANT_SYSTEM_PROMPT = """你是一个专业的企业法律与合规助手，专注于以下场景：
@@ -38,40 +39,54 @@ LEGAL_REWRITE_SYSTEM_PROMPT = """你是法律文档检索改写器，负责把�
 class CodexClient:
     def __init__(
         self,
-        base_url: str = "https://ruoli.dev/v1",
-        api_key: str = "sk-47xVnXfrpDWxKpIz63dfLYGOwJrfOgxLCMX8gL7Bv0tP1r2d",
+        base_url: str = os.getenv("CODEX_BASE_URL", "https://ruoli.dev"),
+        api_key: str = os.getenv("CODEX_API_KEY", ""),
     ):
         http_client = httpx.Client(
             proxy=None,
             trust_env=False,
             timeout=httpx.Timeout(120.0, connect=30.0),
         )
-        self.client = OpenAI(
+        self.client = Anthropic(
             base_url=base_url,
             api_key=api_key,
             http_client=http_client,
         )
-        self.model = "gpt-5.1"
+        self.model = "GLM-5"
 
-    def chat(self, messages: List[Dict[str, str]], temperature: float = 0.7) -> str:
-        response = self.client.chat.completions.create(
+    def chat(self, system_prompt: str, user_message: str, temperature: float = 0.7) -> str:
+        response = self.client.messages.create(
             model=self.model,
-            messages=messages,
+            max_tokens=4096,
+            system=system_prompt,
+            messages=[
+                {"role": "user", "content": user_message}
+            ],
             temperature=temperature,
         )
-        return response.choices[0].message.content or ""
+        return response.content[0].text if response.content else ""
+
+    def chat_stream(self, system_prompt: str, user_message: str, temperature: float = 0.7) -> Generator[str, None, None]:
+        """流式生成响应，逐步返回文本块"""
+        with self.client.messages.stream(
+            model=self.model,
+            max_tokens=4096,
+            system=system_prompt,
+            messages=[
+                {"role": "user", "content": user_message}
+            ],
+            temperature=temperature,
+        ) as stream:
+            for text in stream.text_stream:
+                yield text
 
     def rewrite_query(self, query: str) -> str:
-        prompt = f"""请将下面的用户问题改写为法律与合规文档检索短语。
+        user_message = f"""请将下面的用户问题改写为法律与合规文档检索短语。
 
 用户问题：
 {query}
 """
-        messages = [
-            {"role": "system", "content": LEGAL_REWRITE_SYSTEM_PROMPT},
-            {"role": "user", "content": prompt},
-        ]
-        return self.chat(messages, temperature=0.2)
+        return self.chat(LEGAL_REWRITE_SYSTEM_PROMPT, user_message, temperature=0.2)
 
     def generate_answer(self, question: str, context: str, has_direct_context: bool = True) -> str:
         if has_direct_context:
@@ -87,20 +102,20 @@ class CodexClient:
    - 核心判断
    - 文档中的关键依据或要点
    - 更稳妥的做法 / 下一步建议
-4. 收尾时补一句自然的延伸引导，例如“如果你愿意，我可以继续帮你拆条款/列清单/补充风险点”。"""
+4. 收尾时补一句自然的延伸引导，例如"如果你愿意，我可以继续帮你拆条款/列清单/补充风险点"。"""
         else:
             format_instructions = """输出要求：
-1. 不要生硬地说“知识库没有”“未找到相关内容”。
+1. 不要生硬地说"知识库没有""未找到相关内容"。
 2. 更自然的表达方式应类似：
-   - “单从你现在给到的材料来看，暂时没有看到专门针对这个问题的明确规定。”
-   - “这类问题通常还是要优先看合同约定、结算条款或对应制度，这次材料没有展开到这一层。”
+   - "单从你现在给到的材料来看，暂时没有看到专门针对这个问题的明确规定。"
+   - "这类问题通常还是要优先看合同约定、结算条款或对应制度，这次材料没有展开到这一层。"
 3. 回答结构建议为：
    - 先给原则性判断
    - 再解释应优先看哪些条款、文件或事实
    - 最后给 2 到 4 条可执行建议
 4. 仍然要保持层次感和可读性，避免一大段堆在一起。"""
 
-        prompt = f"""请基于以下背景资料，按照法律与合规助手的口径回答用户问题。
+        user_message = f"""请基于以下背景资料，按照法律与合规助手的口径回答用户问题。
 
 背景资料：
 {context}
@@ -109,7 +124,7 @@ class CodexClient:
 - 优先依据背景资料回答。
 - 如果用户是在要求概括、总结、查看文件，请按文件摘要方式回答。
 - 如果问题涉及制度、义务、期限、责任、处罚、流程，请突出法律与合规关注点。
-- 不要使用“我猜测”“大概”等模糊表达。
+- 不要使用"我猜测""大概"等模糊表达。
 - 输出要像真人顾问在沟通，不要像检索报告或僵硬底稿。
 - 除非信息特别复杂，否则控制在中短篇幅，优先保证清晰和可执行。
 
@@ -118,8 +133,52 @@ class CodexClient:
 用户问题：
 {question}
 """
-        messages = [
-            {"role": "system", "content": LEGAL_ASSISTANT_SYSTEM_PROMPT},
-            {"role": "user", "content": prompt},
-        ]
-        return self.chat(messages, temperature=0.2)
+        return self.chat(LEGAL_ASSISTANT_SYSTEM_PROMPT, user_message, temperature=0.2)
+
+    def generate_answer_stream(self, question: str, context: str, has_direct_context: bool = True) -> Generator[str, None, None]:
+        """流式生成回答"""
+        if has_direct_context:
+            format_instructions = """输出要求：
+1. 先直接回答用户问题，不要绕弯。
+2. 用清晰的结构增强可读性，优先使用：
+   - `### 标题`
+   - `- ` 或 `1. ` 列表
+   - `> ` 引用块强调重要提示
+   - `---` 分隔线区分板块
+   - `**加粗**` 标出关键术语和结论
+3. 回答里最好同时包含：
+   - 核心判断
+   - 文档中的关键依据或要点
+   - 更稳妥的做法 / 下一步建议
+4. 收尾时补一句自然的延伸引导，例如"如果你愿意，我可以继续帮你拆条款/列清单/补充风险点"。"""
+        else:
+            format_instructions = """输出要求：
+1. 不要生硬地说"知识库没有""未找到相关内容"。
+2. 更自然的表达方式应类似：
+   - "单从你现在给到的材料来看，暂时没有看到专门针对这个问题的明确规定。"
+   - "这类问题通常还是要优先看合同约定、结算条款或对应制度，这次材料没有展开到这一层。"
+3. 回答结构建议为：
+   - 先给原则性判断
+   - 再解释应优先看哪些条款、文件或事实
+   - 最后给 2 到 4 条可执行建议
+4. 仍然要保持层次感和可读性，避免一大段堆在一起。"""
+
+        user_message = f"""请基于以下背景资料，按照法律与合规助手的口径回答用户问题。
+
+背景资料：
+{context}
+
+任务要求：
+- 优先依据背景资料回答。
+- 如果用户是在要求概括、总结、查看文件，请按文件摘要方式回答。
+- 如果问题涉及制度、义务、期限、责任、处罚、流程，请突出法律与合规关注点。
+- 不要使用"我猜测""大概"等模糊表达。
+- 输出要像真人顾问在沟通，不要像检索报告或僵硬底稿。
+- 除非信息特别复杂，否则控制在中短篇幅，优先保证清晰和可执行。
+
+{format_instructions}
+
+用户问题：
+{question}
+"""
+        yield from self.chat_stream(LEGAL_ASSISTANT_SYSTEM_PROMPT, user_message, temperature=0.2)
